@@ -1,49 +1,42 @@
 from pathlib import Path
 import idx2numpy
+import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib import pyplot as plt
+from sklearn.metrics import precision_recall_fscore_support
+from sklearn.preprocessing import OneHotEncoder
 from softmax_regression import SoftmaxRegression
 
-def convert_to_onehot_vector(labels: np.ndarray):
-    N = labels.shape[0]
-    oh_labels = np.zeros((N, 10), dtype=np.float64)
-    oh_labels[np.arange(N), labels] = 1.0
+def load_mnist(folder: Path, prefix: str):
+    images = idx2numpy.convert_from_file(str(folder / f"{prefix}-images-idx3-ubyte"))
+    labels = idx2numpy.convert_from_file(str(folder / f"{prefix}-labels-idx1-ubyte"))
+    return images.reshape(len(images), -1), labels
 
-    return oh_labels
+def evaluate(y: np.ndarray, predicted_labels: np.ndarray) -> dict:
+    precision, recall, f1, _ = precision_recall_fscore_support(y, predicted_labels, average="macro", zero_division=0)
+    return {"precision": precision, "recall": recall, "f1": f1}
 
-if __name__ == "__main__":
-    data_dir = Path(__file__).resolve().parent/"data"
+data_dir = Path(__file__).resolve().parent / "data"
+X_train, y_train = load_mnist(data_dir, "train")
+X_test, y_test = load_mnist(data_dir, "t10k")
 
-    train_images = idx2numpy.convert_from_file(str(data_dir/"train-images-idx3-ubyte"))
-    train_labels = idx2numpy.convert_from_file(str(data_dir/"train-labels-idx1-ubyte"))
+mean, std = X_train.mean(), X_train.std()
+X_train = (X_train - mean) / std
+X_test = (X_test - mean) / std
 
-    test_images = idx2numpy.convert_from_file(str(data_dir/"t10k-images-idx3-ubyte"))
-    test_labels = idx2numpy.convert_from_file(str(data_dir/"t10k-labels-idx1-ubyte"))
+encoder = OneHotEncoder(sparse_output=False)
+encoded_train_labels = encoder.fit_transform(y_train.reshape(-1, 1))
 
-    encoded_train_labels = convert_to_onehot_vector(train_labels)
+model = SoftmaxRegression(epoch=500, lr=0.01)
+model.fit(X_train, encoded_train_labels)
 
-    N, _, _ = train_images.shape
-    train_images = train_images.reshape(N, -1).astype(np.float64)
+y_hat = model.predict(X_test)
+predicted_labels = np.argmax(y_hat, axis=1)
+metrics = evaluate(y_test, predicted_labels)
+for name, value in metrics.items():
+    print(f"{name}: {value}")
 
-    N, _, _ = test_images.shape
-    test_images = test_images.reshape(N, -1).astype(np.float64)
-
-    mean = train_images.mean()
-    std = train_images.std()
-    train_images = (train_images - mean) / std
-    test_images = (test_images - mean) / std
-
-    model = SoftmaxRegression(epoch=500, lr=0.01)
-    model.fit(train_images, encoded_train_labels)
-
-    predicted_probabilities = model.predict(test_images)
-    metrics = model.evaluate(test_labels, predicted_probabilities)
-
-    for metric, value in metrics.items():
-        print(f"{metric}: {value:.4f}")
-
-    plt.plot(range(1, len(model.losses) + 1), model.losses)
-    plt.xlabel("Epoch")
-    plt.ylabel("Cross-Entropy loss")
-    plt.title("Training loss - MNIST 0-9")
-    plt.show()
+plt.plot(range(1, len(model.losses) + 1), model.losses)
+plt.xlabel("Epoch")
+plt.ylabel("Cross-Entropy loss")
+plt.title("Training loss - MNIST 0-9")
+plt.show()

@@ -1,68 +1,45 @@
 import numpy as np
-from tqdm import tqdm
 
 class LogisticsRegression:
-    def __init__(self, epoch: int, lr: float):
+    def __init__(self, epoch: int, lr: float, threshold: float = 0.5):
         self.epoch = epoch
         self.lr = lr
+        self.threshold = threshold
         self.w = None
         self.b = 0.0
         self.losses = []
 
     def loss_fn(self, y: np.ndarray, y_hat: np.ndarray) -> float:
-        y = y.reshape(-1, 1)
-        y_hat = y_hat.reshape(-1, 1)
         y_hat = np.clip(y_hat, 1e-15, 1 - 1e-15)
-        l = (1 - y) * np.log(1 - y_hat) + y * np.log(y_hat)
-        return float(-l.mean())
+        loss = y * np.log(y_hat) + (1 - y) * np.log(1 - y_hat)
+        return float(-loss.mean())
 
     def fit(self, X: np.ndarray, y: np.ndarray):
         N, d = X.shape
-        y = y.reshape(-1, 1) 
-
-        self.w = np.zeros((d, 1), dtype=np.float64)
+        self.w = np.zeros(d)
         self.b = 0.0
         self.losses = []
 
-        with tqdm(range(self.epoch), desc="Training") as pbar:
-            for _ in pbar:
-                y_hat = self.predict(X)
-                delta_y = y_hat - y  
+        for _ in range(self.epoch):
+            y_hat = self.predict(X)
+            delta_y = y_hat - y
 
-                l = self.loss_fn(y, y_hat)
-                self.losses.append(l)
+            gradient = X.T @ delta_y
+            self.w = self.w - (self.lr / N) * gradient
+            self.b = self.b - self.lr * delta_y.mean()
 
-                gradient = delta_y.T @ X 
-                self.w = self.w - (self.lr / N) * gradient.T
-                self.b = self.b - self.lr * delta_y.mean()
-
-                pbar.set_postfix({"loss": l})
+            loss = self.loss_fn(y, y_hat)
+            self.losses.append(loss)
 
         return self
 
-    def sigmoid(self, z: np.ndarray):
-        out = np.empty_like(z, dtype=np.float64)
-        pos = z >= 0
-        out[pos] = 1 / (1 + np.exp(-z[pos]))
+    def sigmoid(self, z: np.ndarray) -> np.ndarray:
+        return 1 / (1 + np.exp(-z))
 
-        ez = np.exp(z[~pos])
-        out[~pos] = ez / (1 + ez)
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        z = X @ self.w + self.b
+        return self.sigmoid(z)
 
-        return out
-
-    def predict(self, X: np.ndarray):
-        return self.sigmoid(X @ self.w + self.b) 
-
-    def evaluate(self, y: np.ndarray, y_hat: np.ndarray, threshold: float = 0.5) -> dict:
-        y = y.reshape(-1)
-        y_hat = (y_hat.reshape(-1) >= threshold).astype(int)
-
-        tp = np.sum((y == 1) & (y_hat == 1))
-        fp = np.sum((y == 0) & (y_hat == 1))
-        fn = np.sum((y == 1) & (y_hat == 0))
-
-        precision = float(tp / (tp + fp)) if tp + fp else 0.0
-        recall = float(tp / (tp + fn)) if tp + fn else 0.0
-        f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
-
-        return {"precision": precision, "recall": recall, "f1": f1}
+    def predict_label(self, X: np.ndarray) -> np.ndarray:
+        y_hat = self.predict(X)
+        return (y_hat >= self.threshold).astype(int)
